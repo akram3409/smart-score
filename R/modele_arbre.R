@@ -40,30 +40,51 @@ elaguer_1se = function(arbre_complet, repli_si_racine = TRUE) {
 
   # Pas de validation croisée possible (arbre réduit à la racine) : rien à élaguer
   if (!"xerror" %in% colnames(cp_tab)) {
-    return(list(arbre = arbre_complet, cp_1se = cp_tab[1, "CP"], seuil_1se = NA,
+    return(list(arbre = arbre_complet, cp_retenu = cp_tab[1, "CP"], cp_1se = cp_tab[1, "CP"], seuil_1se = NA,
                 regle = "aucune (pas de validation croisée)", cptable = cp_tab))
   }
 
+  # ================================================
+  # Étape 1 : règle du 1-SE (choix standard)
+  # ================================================
   idx_min = which.min(cp_tab[, "xerror"])
   seuil_1se = cp_tab[idx_min, "xerror"] + cp_tab[idx_min, "xstd"]
 
   # Premier arbre (le plus simple, en haut de la table) sous le seuil
   idx_1se = which(cp_tab[, "xerror"] <= seuil_1se)[1]
-  regle = "1-SE"
-
-  # Garde-fou : si la règle du 1-SE ne garde que la racine (aucune question
-  # possible) alors qu'un arbre plus grand a une erreur de validation croisée
-  # plus faible, on retient l'arbre de xerror minimal (règle du minimum).
-  if (repli_si_racine && cp_tab[idx_1se, "nsplit"] == 0 && cp_tab[idx_min, "nsplit"] > 0) {
-    idx_1se = idx_min
-    regle = "xerror minimal (repli : le 1-SE ne garde que la racine)"
-  }
   cp_1se = cp_tab[idx_1se, "CP"]
 
-  arbre_elague = prune(arbre_complet, cp = cp_1se)
+  # Par défaut, c'est l'arbre du 1-SE qui est retenu
+  idx_retenu = idx_1se
+  regle = "1-SE"
 
-  list(arbre = arbre_elague, cp_1se = cp_1se, seuil_1se = seuil_1se,
-       idx_min = idx_min, idx_1se = idx_1se, regle = regle, cptable = cp_tab)
+  # ================================================
+  # Étape 2 : GARDE-FOU — repli sur l'arbre de xerror minimal
+  # ================================================
+  # Problème : sur une base peu discriminante, le 1-SE peut ne garder que la
+  # racine (nsplit = 0). L'arbre ne pose alors AUCUNE question et prédit la
+  # même classe pour tout le monde : le questionnaire n'a plus de sens.
+  # Solution : si un arbre plus grand a une erreur de validation croisée plus
+  # faible (idx_min, avec nsplit > 0), on retient cet arbre-là à la place.
+  # Ce repli est désactivable avec repli_si_racine = FALSE.
+  le_1se_garde_la_racine = cp_tab[idx_1se, "nsplit"] == 0
+  un_arbre_plus_grand_est_meilleur = cp_tab[idx_min, "nsplit"] > 0
+
+  if (repli_si_racine && le_1se_garde_la_racine && un_arbre_plus_grand_est_meilleur) {
+    idx_retenu = idx_min
+    regle = "xerror minimal (repli : le 1-SE ne garde que la racine)"
+  }
+
+  # ================================================
+  # Étape 3 : élagage de l'arbre maximal avec le cp retenu
+  # ================================================
+  cp_retenu = cp_tab[idx_retenu, "CP"]
+  arbre_elague = prune(arbre_complet, cp = cp_retenu)
+
+  list(arbre = arbre_elague, cp_retenu = cp_retenu, regle = regle,
+       cp_1se = cp_1se, seuil_1se = seuil_1se,
+       idx_min = idx_min, idx_1se = idx_1se, idx_retenu = idx_retenu,
+       cptable = cp_tab)
 }
 
 
@@ -88,7 +109,7 @@ construire_modele = function(donnees, cible, afficher = TRUE, repli_si_racine = 
       cat(sprintf("xerror minimal = %.4f (ligne %d) ; seuil 1-SE = %.4f\n",
                   elagage$cptable[elagage$idx_min, "xerror"], elagage$idx_min, elagage$seuil_1se))
       cat(sprintf("cp retenu = %.5f (ligne %d de cptable) — règle : %s\n",
-                  elagage$cp_1se, elagage$idx_1se, elagage$regle))
+                  elagage$cp_retenu, elagage$idx_retenu, elagage$regle))
     }
     cat(sprintf("Arbre élagué : %d feuilles, profondeur %d (= nombre maximal de questions)\n",
                 nb_feuilles(arbre), profondeur(arbre)))
@@ -97,6 +118,7 @@ construire_modele = function(donnees, cible, afficher = TRUE, repli_si_racine = 
     cat("=======================================================\n\n")
   }
 
-  list(arbre = arbre, arbre_complet = arbre_complet, cp_1se = elagage$cp_1se,
+  list(arbre = arbre, arbre_complet = arbre_complet,
+       cp_retenu = elagage$cp_retenu, cp_1se = elagage$cp_1se,
        regle = elagage$regle, seuil_1se = elagage$seuil_1se, cptable = elagage$cptable)
 }
