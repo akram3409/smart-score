@@ -1,0 +1,18 @@
+# macOS
+.DS_Store
+
+# R / RStudio
+.Rhistory
+.RData
+.Rproj.user/
+.Ruserdata
+*.Rproj
+
+# Fichiers temporaires de compilation R Markdown
+*_files/
+*_cache/
+*.knit.md
+*.utf8.md
+Rplots.pdf
+*.tmp
+*~
