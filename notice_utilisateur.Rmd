@@ -32,202 +32,109 @@ historique, puis parcouru comme un questionnaire. Seules les variables rencontr�
 l'individu sont demandées ; deux individus peuvent donc recevoir des questionnaires différents tout en
 étant évalués par le même modèle. Le nombre de questions est au plus égal à la profondeur de l'arbre.
 
-# Architecture modulaire
-
-| Fichier | Rôle |
-|---|---|
-| `R/import_audit.R` | Import CSV (séparateur `;` ou `,`, décimale `,` détectés) ou `data.frame`, audit console, préparation `dplyr`, mise au format d'un profil client |
-| `R/modele_arbre.R` | Arbre maximal `rpart(cp = 0)` + élagage par la règle du 1-SE |
-| `navigation.R` | Questionnaire adaptatif : `est_feuille()`, `naviguer_arbre()` |
-| `smart_score.R` | Fonction clé en main `smart_score()` qui enchaîne toutes les étapes |
-| `tests/test_genericite.R` | Tests automatiques sur 3 domaines |
-
-Le moteur (`.R`) est indépendant de ce document : il peut être réutilisé tel quel par une future interface
-**Shiny**, puisque chaque fonction renvoie une liste structurée.
-
-# Méthodologie
-
-## Import, audit et préparation
-
-`importer_donnees()` accepte un chemin CSV ou un `data.frame`. Le séparateur de colonnes et le séparateur
-décimal sont détectés automatiquement ; les cellules vides et `"NA"` deviennent des valeurs manquantes.
-`auditer_donnees()` affiche ensuite les dimensions, les types, la répartition des classes de la cible, le
-taux de valeurs manquantes par variable, les valeurs aberrantes (règle de Tukey, 1,5 × IQR) et les
-modalités (avec repérage des modalités rares). `preparer_donnees()` convertit la cible en facteur, retire
-les individus sans cible ainsi que les variables constantes, et vérifie que la cible est binaire.
-
-## Apprentissage et élagage par la règle du 1-SE
-
-1. On construit l'**arbre maximal** avec `rpart(..., method = "class", cp = 0)`. Une graine (`set.seed`)
-   rend la validation croisée (10 plis) reproductible.
-2. Dans la table `cptable`, chaque ligne correspond à un sous-arbre emboîté, avec son erreur de validation
-   croisée `xerror` et l'écart-type `xstd` de cette erreur.
-3. On repère le minimum `xerror_min` et on fixe le seuil `xerror_min + xstd`.
-4. On retient le **premier** sous-arbre (le plus simple) dont `xerror` est sous ce seuil, puis
-   `prune(arbre_complet, cp = cp_1se)`.
-
-La règle du 1-SE privilégie l'arbre le plus court parmi ceux statistiquement équivalents au meilleur : on
-pose **moins de questions** sans perte significative de qualité — exactement la problématique du projet.
-
-*Garde-fou* : si la règle du 1-SE ne conserve que la racine (aucune question possible) alors qu'un arbre
-plus grand a une erreur de validation croisée plus faible, on retient l'arbre de `xerror` minimal
-(paramètre `repli_si_racine = TRUE`, désactivable).
-
-## Questionnaire adaptatif
-
-Pour chaque nœud, `naviguer_arbre()` lit dans `arbre$frame` la variable de coupure et dans `arbre$splits`
-le seuil (`index`) et le sens de la coupure (`ncat`) :
-
-* `ncat = -1` : « variable < seuil » mène à gauche ; `ncat = 1` : « variable ≥ seuil » mène à gauche ;
-* `ncat > 1` : variable qualitative, les modalités allant à gauche sont lues dans `arbre$csplit`.
-
-Si la valeur est connue (profil `client_data` prérempli), la question n'est pas posée. Sinon elle est posée
-au clavier (`1` = Oui, `0` = Non, `NA` = Ne sait pas, `R` = Retour) ; toute saisie invalide déclenche une
-nouvelle saisie.
-
-## Gestion des données manquantes : splits suppléants
-
-Lorsque la réponse est `NA`, on utilise les **splits suppléants** (`nsurrogate`) que `rpart` a appris :
-des coupures sur d'autres variables qui reproduisent au mieux la coupure principale. Ils sont essayés dans
-l'ordre (valeur préremplie, sinon question). Si aucun ne permet de trancher, l'individu suit la
-**branche majoritaire**. Ce comportement est identique à celui de `predict()` (vérifié dans les tests).
-Les modalités nouvelles et les valeurs non numériques d'un profil prérempli sont converties en `NA` et
-suivent ce même mécanisme, sans arrêt brutal.
-
-## Arrêt anticipé, progression et retour en arrière
-
-* **Progression** : chaque question est préfixée par `[Question k]` ou `[Question k / max m]`.
-* **Arrêt anticipé** : avec `max_questions = m`, la descente s'arrête après `m` questions et l'on restitue
-  la classe majoritaire et les probabilités du nœud courant.
-* **Retour en arrière** : taper `R` ramène à la question précédemment posée ; les nœuds préremplis sont
-  recalculés automatiquement.
-* **Visualisation** : en session interactive, l'arbre est redessiné à chaque étape dans l'onglet *Plots*
-  de RStudio, les nœuds parcourus étant surlignés.
-
-## Restitution
-
-À la fin, SMART-SCORE affiche la **classe prédite** (libellé d'origine), le **score** (probabilité de la
-classe prédite), les probabilités de chaque classe, l'**effectif du nœud terminal** (indice de fiabilité)
-et la **liste des règles activées** avec l'origine de chaque réponse (`profil`, `réponse`, `suppléant`,
-`branche majoritaire`).
-
-# Guide d'utilisation rapide
+# Mode d'emploi
 
 ```{r guide, eval = FALSE}
-install.packages(c("rpart", "rpart.plot", "dplyr", "rmarkdown"))
-
+install.packages(c("shiny", "rpart", "rpart.plot", "dplyr"))   # une seule fois
 source("smart_score.R")
-
-# Questionnaire complet au clavier
-res = smart_score("BDD/App Credit_scoring_SMART_SCORE copie.csv", cible = "Risque")
-
-# Avec un profil partiellement connu et au plus 3 questions
-res = smart_score(MASS::Pima.tr, cible = "type",
-                  client_data = list(glu = 150, age = 45), max_questions = 3)
-
-res$classe ; res$score ; res$regles
+smart_score()
 ```
 
-Principaux arguments de `smart_score()` :
+![](apercu.jpg)
 
-| Argument | Description |
-|---|---|
-| `data` | chemin CSV ou `data.frame` d'apprentissage |
-| `cible` | nom de la variable cible binaire |
-| `client_data` | profil prérempli (CSV, `data.frame` ou liste) ; `NULL` = tout demander |
-| `max_questions` | nombre maximal de questions (arrêt anticipé) |
-| `minsplit`, `minbucket`, `maxdepth`, `xval` | paramètres de l'arbre (via `...`) |
-| `seed` | graine de la validation croisée |
-| `audit`, `afficher_arbre`, `visualiser` | contrôle des sorties console et graphiques |
+1. **Importer** un fichier CSV (ou appeler `smart_score()` avec un chemin ou un `data.frame`).
+2. **Choisir la cible** : seules les variables à deux classes sont proposées. La *classe à scorer* est
+   celle dont on veut la probabilité (par défaut la plus rare).
+3. Si besoin, **limiter le nombre de questions** (profondeur maximale de l'arbre) ou fixer un
+   **effectif minimum par feuille** (fiabilité du score).
+4. Cliquer sur **Créer l'arbre**, puis répondre par *Oui*, *Non* ou *Ne sait pas*. *Retour* annule la
+   dernière réponse.
 
-# Démonstrations reproductibles (3 domaines)
+L'onglet *Données* présente le diagnostic de la base : types, valeurs manquantes, valeurs aberrantes
+(règle de Tukey, 1,5 × IQR), répartition de la cible et variables retirées.
 
-Les démonstrations suivantes utilisent des profils préremplis : le document se compile sans aucune
-saisie clavier.
+# Méthode
 
-## Crédit : base fournie (`BDD/`)
+## Préparation des données
+
+Le séparateur, la décimale et l'encodage sont détectés. Sont retirés : les individus sans cible, les
+variables constantes ou vides, les identifiants (entiers consécutifs) et les variables qualitatives de plus
+de 20 modalités (textes libres, dates), qui donneraient des questions illisibles.
+
+## Apprentissage avec classes équilibrées
+
+Sur une cible déséquilibrée, un arbre a intérêt à prédire toujours la classe majoritaire. On donne donc le
+même poids aux deux classes (`prior = c(0.5, 0.5)`). En conséquence :
+
+* une feuille est affectée à une classe dès que celle-ci y est **plus fréquente que dans la base**, et non
+  dès qu'elle dépasse 50 % ;
+* le **score** affiché reste la proportion réellement observée dans la feuille. Il se compare à la moyenne
+  de la base, affichée avec le résultat.
+
+## Élagage par la règle du 1-SE
+
+1. On construit l'arbre maximal (`cp = 0`) avec une validation croisée à 10 plis.
+2. On repère l'erreur minimale `xerror_min` et son écart-type `xstd`.
+3. On retient l'arbre **le plus simple** dont l'erreur est inférieure à `xerror_min + xstd`.
+
+On pose ainsi moins de questions sans perte significative de qualité. Garde-fou : si cette règle ne garde
+que la racine alors qu'un arbre plus grand a une erreur plus faible, on retient ce dernier.
+
+## Questionnaire
+
+`naviguer_arbre()` reçoit les réponses déjà données, les rejoue depuis la racine et renvoie la question
+suivante. Chaque réponse restreint les valeurs possibles d'une variable : si une question ultérieure s'en
+déduit, elle n'est pas posée.
+
+En cas de *Ne sait pas*, on essaie les **splits suppléants** appris par `rpart` (des coupures sur d'autres
+variables qui imitent la coupure principale), uniquement à partir des réponses déjà données. À défaut, on
+suit la **branche majoritaire**.
+
+# Exemples sur trois domaines
+
+```{r exemples}
+titanic = as.data.frame(Titanic) %>% slice(rep(row_number(), Freq)) %>% select(-Freq)
+
+apprendre = function(data, cible) {
+  construire_modele(preparer_donnees(importer_donnees(data), cible)$donnees, cible)$arbre
+}
+credit = apprendre("BDD/App Credit_scoring_SMART_SCORE copie.csv", "Risque")
+pima = apprendre(MASS::Pima.tr, "type")
+survie = apprendre(titanic, "Survived")
+```
+
+Crédit, pour un client sans incident de paiement dont le taux d'endettement dépasse le seuil :
 
 ```{r credit}
-credit = smart_score("BDD/App Credit_scoring_SMART_SCORE copie.csv", cible = "Risque",
-                     client_data = "BDD/Test Credit_scoring_SMART_SCORE copie.csv",
-                     visualiser = FALSE)
+parcours = naviguer_arbre(credit, c(1, 0))   # Oui, puis Non
+dessiner_arbre(credit, "Oui", parcours$chemin)
 ```
 
-Le client test ne renseigne pas `Incidents_paiement` : faute de suppléant renseigné, il suit la branche
-majoritaire. On peut aussi scorer un client dont on connaît les incidents :
-
-```{r credit2}
-client2 = list(Incidents_paiement = "oui", Taux_endettement = 50)
-credit2 = smart_score("BDD/App Credit_scoring_SMART_SCORE copie.csv", cible = "Risque",
-                      client_data = client2, audit = FALSE, afficher_arbre = FALSE)
-afficher_chemin(credit2$modele, credit2$chemin, titre = "Chemin du client 2")
-```
-
-## Médical : diabète (`MASS::Pima.tr`)
+Diabète (`MASS::Pima.tr`), avant la première question :
 
 ```{r pima}
-patiente = MASS::Pima.te[1, ] %>% mutate(bmi = NA)   # IMC non communiqué
-pima = smart_score(MASS::Pima.tr, cible = "type", client_data = patiente,
-                   afficher_arbre = FALSE)
-afficher_chemin(pima$modele, pima$chemin, titre = "Chemin de la patiente")
-
-# Qualité de l'arbre élagué sur l'échantillon de test indépendant
-mean(predict(pima$modele, MASS::Pima.te, type = "class") == MASS::Pima.te$type)
+dessiner_arbre(pima, "Yes")
 ```
 
-Arrêt anticipé : une patiente dont on ne connaît que la glycémie, avec au plus une question posée
-(en session non interactive, la réponse au clavier est automatiquement `NA`) :
+Part des patientes bien classées dans chaque classe, sur l'échantillon test indépendant :
 
-```{r pima_stop}
-pima_stop = smart_score(MASS::Pima.tr, cible = "type", client_data = list(glu = 160),
-                        max_questions = 1, audit = FALSE, afficher_arbre = FALSE)
+```{r pima_test}
+diag(prop.table(table(MASS::Pima.te$type, predict(pima, MASS::Pima.te, type = "class")), 1)) %>% round(2)
 ```
 
-## Autre classification binaire : survie au naufrage du Titanic
-
-Base uniquement catégorielle (`datasets::Titanic`), dépliée en une ligne par passager avec `dplyr` ;
-elle illustre les coupures qualitatives (`csplit`).
-
-```{r titanic}
-titanic = as.data.frame(Titanic) %>%
-  filter(Freq > 0) %>%
-  slice(rep(row_number(), Freq)) %>%
-  select(-Freq)
-
-tita = smart_score(titanic, cible = "Survived",
-                   client_data = list(Class = "3rd", Sex = "Female", Age = "Child"),
-                   afficher_arbre = FALSE)
-afficher_chemin(tita$modele, tita$chemin, titre = "Chemin du passager")
-```
-
-## Gain en nombre de questions
+Nombre de questions au maximum, comparé au nombre de variables disponibles :
 
 ```{r gain}
-bilan = data.frame(
-  domaine = c("Crédit", "Médical", "Titanic"),
-  variables_disponibles = c(ncol(credit$donnees), ncol(pima$donnees), ncol(tita$donnees)) - 1,
-  profondeur_max_arbre = sapply(list(credit, pima, tita), function(r)
-    max(floor(log2(as.numeric(rownames(r$modele$frame)))))),
-  questions_pour_ce_profil = sapply(list(credit, pima, tita), function(r) length(r$chemin) - 1)
+data.frame(
+  Base = c("Crédit", "Diabète", "Titanic"),
+  Variables = c(11, ncol(MASS::Pima.tr) - 1, ncol(titanic) - 1),
+  Questions_max = sapply(list(credit, pima, survie), questions_restantes)
 )
-bilan
 ```
 
-Dans chaque domaine, le nombre de questions nécessaires est nettement inférieur au nombre de variables
-disponibles : c'est l'apport central du questionnaire adaptatif.
+# Limites
 
-# Tests de généricité
-
-Le script `tests/test_genericite.R` (`Rscript tests/test_genericite.R`) vérifie, sans modifier le code
-source, l'import, l'audit, l'élagage et la navigation sur les trois domaines. Il contrôle notamment que la
-navigation donne **exactement les mêmes probabilités que `predict()`** de `rpart`, y compris avec 30 % de
-réponses manquantes (splits suppléants), et que les saisies erronées ou modalités nouvelles ne provoquent
-pas d'arrêt brutal.
-
-# Limites et perspectives
-
-* Sur de petites bases peu discriminantes, l'arbre élagué peut être très court : la règle du 1-SE est
-  volontairement prudente (d'où le garde-fou de repli).
-* La validation croisée dépend de la graine : `seed` est exposé pour garantir la reproductibilité.
-* Perspectives : interface **Shiny** (les fonctions renvoient déjà des listes exploitables), arrêt anticipé
-  par seuil de confiance, analyse de stabilité des réponses numériques.
+* Un arbre seul est lisible mais moins précis qu'une forêt aléatoire ou qu'un boosting.
+* Sur une petite base, l'arbre retenu dépend en partie des plis de validation croisée (graine fixée).
+* Un score calculé sur une petite feuille est fragile : l'effectif est affiché pour en juger.
+* Les cibles à plus de deux classes ne sont pas prises en charge.

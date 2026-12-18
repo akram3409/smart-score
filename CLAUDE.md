@@ -15,26 +15,22 @@ variables rencontrées sur le chemin de l'individu sont demandées. Référence 
   Pas de sur-ingénierie : pas de classes R6/S4, pas de méta-programmation inutile.
 - **Généricité** : aucune variable, modalité ou règle codée en dur pour un jeu de données particulier.
 
-## Protection de `navigation.R`
-
-- `navigation.R` a été écrit par l'auteur. Conserver **au maximum à l'identique** la logique et la structure de
-  `est_feuille()` et `naviguer_arbre()` (navigation quanti `ncat == -1` / `1`, quali via `csplit`, préremplissage
-  `client_data`, gestion du refus `NA` par splits suppléants `nsurrogate`, repli sur la branche majoritaire).
-- N'y faire que des **ajouts ciblés et indispensables** (compteur de questions, arrêt anticipé `max_questions`,
-  retour arrière `R`, visualisation progressive, restitution enrichie).
-
 ## Architecture
 
-- Moteur R exécutable (fichiers `.R` chargés par `source()`), strictement séparé de la documentation (`.Rmd`) :
-  - `R/import_audit.R` : import CSV / data.frame, audit console, préparation `dplyr`.
-  - `R/modele_arbre.R` : arbre maximal `cp = 0` + élagage par la règle du 1-SE.
-  - `navigation.R` : questionnaire adaptatif (`est_feuille()`, `naviguer_arbre()`).
-  - `smart_score.R` : fonction chapeau `smart_score()` (charge les trois fichiers ci-dessus).
-  - `tests/test_genericite.R` : tests sur 3 domaines (crédit, médical, autre).
-  - `notice_utilisateur.Rmd` → `notice_utilisateur.html` : notice / rapport.
-- Les fonctions doivent rester réutilisables par une future **interface R Shiny** (fonctions pures qui renvoient des
-  listes ; l'interaction console est isolée dans `naviguer_arbre()`).
-- Le tricotage du `.Rmd` doit rester 100 % non interactif (profils `client_data` préremplis).
+Application **Shiny** uniquement (plus de questionnaire en console). Projet de portfolio, pour des entretiens :
+privilégier la simplicité.
+
+- `smart_score.R` : `smart_score(data = NULL)` charge les modules et lance l'application. `app.R` : démonstration crédit.
+- `R/donnees.R` : import CSV / data.frame, préparation `dplyr`, audit.
+- `R/arbre.R` : arbre `cp = 0` à classes équilibrées (`prior` 0.5 / 0.5), élagage 1-SE, dessin du chemin.
+- `R/navigation.R` : `est_feuille()`, `naviguer_arbre(arbre, reponses)`, fonctions pures. Conserver la logique de
+  l'auteur (`ncat`, `csplit`, suppléants, repli sur la branche majoritaire).
+- `R/interface.R` : interface et serveur Shiny ; seul fichier qui dépend de Shiny.
+- `tests/test_genericite.R` : à relancer après chaque modification.
+- `notice_utilisateur.Rmd` → `.html` : notice, tricotage non interactif.
+- Maquette de référence : `Template_shiny/` (couleur principale `#5B2A86`, chemin `#D7C6E6`).
+- Questions toujours en Oui / Non / Ne sait pas ; le score est la proportion observée dans la feuille, affichée
+  avec la moyenne de la base.
 - Compilation HTML hors RStudio : `RSTUDIO_PANDOC=/Applications/RStudio.app/Contents/Resources/app/quarto/bin/tools/aarch64`.
 
 ## Git
