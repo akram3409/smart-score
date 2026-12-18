@@ -16,3 +16,6 @@
 Rplots.pdf
 *.tmp
 *~
+
+# Consignes locales
+CLAUDE.md
